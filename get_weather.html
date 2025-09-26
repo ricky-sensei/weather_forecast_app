@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天気取得テスト（ステップ1）</title>
+<style>
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans JP", sans-serif; margin: 16px; }
+button { padding: 8px 12px; }
+pre { background: #111; color: #eee; padding: 12px; border-radius: 8px; overflow: auto; }
+.status { margin: 8px 0; }
+</style>
+</head>
+<body>
+  <h1>天気取得テスト（ステップ1）</h1>
+  <p>目的：「どこかから天気予報を取ってくる」ことだけ確認するページです（地名は固定で東京）。</p>
+  <button id="btn">天気を取得</button>
+  <div class="status" id="status">未実行</div>
+  <pre id="out">ここに取得したJSONの一部が表示されます。</pre>
+
+<script>
+const btn = document.getElementById('btn');
+const statusEl = document.getElementById('status');
+const outEl = document.getElementById('out');
+
+// 汎用：JSON取得
+async function fetchJSON(url){
+  const r = await fetch(url);
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  return await r.json();
+}
+
+// 地名→緯度経度（Open-Meteo Geocoding, APIキー不要）
+async function geocodeFixedTokyo(){
+  const url = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent('東京') + '&count=1&language=ja';
+  const j = await fetchJSON(url);
+  if(!j.results || j.results.length === 0) throw new Error('東京が見つかりませんでした');
+  const r = j.results[0];
+  return { lat: r.latitude, lon: r.longitude, label: r.name };
+}
+
+// 天気予報（Open-Meteo, APIキー不要）1週間分の主な項目
+async function getForecast(lat, lon){
+  const daily = [
+    'weathercode',
+    'temperature_2m_max',
+    'temperature_2m_min',
+    'relative_humidity_2m_mean'
+  ].join(',');
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=${daily}&current_weather=true&timezone=auto`;
+  return await fetchJSON(url);
+}
+
+btn.addEventListener('click', async () => {
+  btn.disabled = true;
+  statusEl.textContent = '取得中…';
+  outEl.textContent = '';
+  try{
+    const {lat, lon, label} = await geocodeFixedTokyo();
+    const data = await getForecast(lat, lon);
+
+    // 画面には一部のみ簡易表示（成功確認用）
+    const sample = {
+      place: label,
+      daily_dates: data.daily?.time?.slice(0, 7),
+      tmax_first2: data.daily?.temperature_2m_max?.slice(0, 2),
+      tmin_first2: data.daily?.temperature_2m_min?.slice(0, 2),
+      humidity_first2: data.daily?.relative_humidity_2m_mean?.slice(0, 2),
+      weathercode_first2: data.daily?.weathercode?.slice(0, 2),
+      current: data.current_weather
+    };
+    statusEl.textContent = '取得成功';
+    outEl.textContent = JSON.stringify(sample, null, 2);
+    console.log('Raw response:', data);
+  }catch(err){
+    console.error(err);
+    statusEl.textContent = '取得失敗';
+    outEl.textContent = String(err);
+  }finally{
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
